@@ -49,14 +49,14 @@ same machine as the API.
 - The timeouts of the standard resilience handler end when the response headers arrive. A service
   that sends the headers at once and the body slowly would hold the request for as long as it
   likes, so `/good/forecast` also links a 5 s token to the whole call, body included (H23: 504
-  after 5.08 s; the bad version waited 9.6 s).
+  after 5.07 s; the bad version waited 9.6 s).
 - `/good/forecast` answers 504 Gateway Timeout when time runs out (the 5 s token or a timeout of
   the resilience handler) and 502 Bad Gateway when the service fails: an error status, a refused
-  connection, a body over the cap or an open circuit. On Windows a refused local connection takes
+  connection, a body over the cap or an open circuit. On this Windows machine a refused local connection takes
   about 2 s, so with nothing listening the 5 s run out first and the answer is 504 (H16).
 - `GetStringAsync` keeps the whole body in memory and accepts up to 2 GB by default. The typed
   client caps it at 1 MB with `MaxResponseContentBufferSize` (H25: 502, 1.9 MB allocated; the bad
-  version took a 50 MB body and allocated 295 MB, H26).
+  version took a 50 MB body and allocated 294 MB, H26).
 - The standard resilience handler retries GET requests; `DisableForUnsafeHttpMethods` keeps it
   from repeating a POST. The demo uses shorter timeouts than the defaults: the downstream service
   is on the same machine.
