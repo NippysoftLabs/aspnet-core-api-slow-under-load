@@ -31,7 +31,7 @@ public sealed class ApiFactory : WebApplicationFactory<Program>
 }
 
 /// <summary>Answers like the forecast service, or fails, and counts the calls it receives.</summary>
-public enum DownstreamBody { Normal, SlowBody, Huge }
+public enum DownstreamBody { Normal, SlowHeaders, SlowBody, Huge }
 
 public sealed class FakeDownstream : HttpMessageHandler
 {
@@ -47,16 +47,21 @@ public sealed class FakeDownstream : HttpMessageHandler
         Interlocked.Exchange(ref calls, 0);
     }
 
-    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
         Interlocked.Increment(ref calls);
+        if (Body == DownstreamBody.SlowHeaders)
+        {
+            // Nothing arrives for 3 s: longer than the 2 s per attempt.
+            await Task.Delay(TimeSpan.FromSeconds(3), cancellationToken);
+        }
         HttpContent content = Body switch
         {
             DownstreamBody.SlowBody => new StreamContent(new SlowStream("{\"celsius\":21}"u8.ToArray(), TimeSpan.FromMilliseconds(500))),
             DownstreamBody.Huge => new ByteArrayContent(new byte[2 * 1024 * 1024]),
             _ => new StringContent("{\"celsius\":21}"),
         };
-        return Task.FromResult(new HttpResponseMessage(Status) { Content = content });
+        return new HttpResponseMessage(Status) { Content = content };
     }
 }
 
@@ -216,7 +221,7 @@ public sealed class ApiTests(ApiFactory factory)
     }
 
     [Fact]
-    public async Task Forecast_with_a_slow_body_is_cut_by_the_5_second_budget()
+    public async Task Forecast_with_a_slow_body_is_cut_by_the_5_second_budget_with_504()
     {
         // 14 bytes at 500 ms each take 7 s; the resilience timeouts stop at the headers, the budget does not.
         factory.Downstream.Reset(HttpStatusCode.OK, DownstreamBody.SlowBody);
@@ -225,7 +230,7 @@ public sealed class ApiTests(ApiFactory factory)
             var stopwatch = System.Diagnostics.Stopwatch.StartNew();
             var response = await client.GetAsync("/good/forecast", Token);
             stopwatch.Stop();
-            Assert.Equal(HttpStatusCode.BadGateway, response.StatusCode);
+            Assert.Equal(HttpStatusCode.GatewayTimeout, response.StatusCode);
             Assert.InRange(stopwatch.Elapsed.TotalSeconds, 4.5, 6.5);
         }
         finally
@@ -235,7 +240,26 @@ public sealed class ApiTests(ApiFactory factory)
     }
 
     [Fact]
-    public async Task Forecast_body_over_1_MB_is_rejected()
+    public async Task Forecast_with_slow_headers_times_out_with_504_after_three_attempts()
+    {
+        factory.Downstream.Reset(HttpStatusCode.OK, DownstreamBody.SlowHeaders);
+        try
+        {
+            var stopwatch = System.Diagnostics.Stopwatch.StartNew();
+            var response = await client.GetAsync("/good/forecast", Token);
+            stopwatch.Stop();
+            Assert.Equal(HttpStatusCode.GatewayTimeout, response.StatusCode);
+            Assert.Equal(3, factory.Downstream.Calls);
+            Assert.InRange(stopwatch.Elapsed.TotalSeconds, 4.5, 6.5);
+        }
+        finally
+        {
+            factory.Downstream.Reset(HttpStatusCode.OK);
+        }
+    }
+
+    [Fact]
+    public async Task Forecast_body_over_1_MB_is_rejected_with_502()
     {
         factory.Downstream.Reset(HttpStatusCode.OK, DownstreamBody.Huge);
         try

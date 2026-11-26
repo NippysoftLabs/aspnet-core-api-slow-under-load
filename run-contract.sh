@@ -53,7 +53,7 @@ stop
 
 echo "## Downstream down"
 NO_DOWN=1 start
-show "H16 good/forecast, nothing listening" "/good/forecast"
+show "H16 good/forecast, nothing listening (a refused connection takes about 2 s on Windows)" "/good/forecast"
 show "H17 bad/forecast, nothing listening" "/bad/forecast"
 stop
 

@@ -65,12 +65,15 @@ public static class HttpClientEndpoints
             {
                 return Results.Content(await forecast.GetForecastAsync(budget.Token), "application/json");
             }
-            catch (OperationCanceledException) when (!requestAborted.IsCancellationRequested)
+            // Time ran out: our 5 s token, or a timeout of the resilience handler. 504 Gateway Timeout.
+            catch (Exception ex) when ((ex is OperationCanceledException && !requestAborted.IsCancellationRequested)
+                || ex is TimeoutException or Polly.Timeout.TimeoutRejectedException)
             {
-                return Results.Problem("The forecast service did not answer in time.", statusCode: StatusCodes.Status502BadGateway);
+                return Results.Problem("The forecast service did not answer in time.", statusCode: StatusCodes.Status504GatewayTimeout);
             }
-            catch (Exception ex) when (ex is HttpRequestException or TimeoutException
-                or Polly.Timeout.TimeoutRejectedException or Polly.CircuitBreaker.BrokenCircuitException)
+            // The service failed, refused the connection, sent an error or a body over the cap,
+            // or the circuit is open. 502 Bad Gateway.
+            catch (Exception ex) when (ex is HttpRequestException or Polly.CircuitBreaker.BrokenCircuitException)
             {
                 return Results.Problem("The forecast service is not available.", statusCode: StatusCodes.Status502BadGateway);
             }
