@@ -1,0 +1,39 @@
+# Scenario 4 again after the r1 changes to /good/forecast and to the downstream counter (run A)
+sdk 10.0.401
+machine: 12 logical processors, MINGW64_NT-10.0-26200
+date: 2026-11-26T04:30:57Z
+app: "runtime":"10.0.12"
+dynamic TCP ports:  Protocol tcp Dynamic Port Range --------------------------------- Start Port : 1024 Number of Ports : 64511 
+## 4. new HttpClient per call vs IHttpClientFactory (16 workers, 3000 requests)
+good-forecast: requests=3000 ok=3000 failed=0 rps=5429 p50=1.7ms p95=3.6ms p99=9.0ms max=190.1ms bytes/resp=31 alloc/req=10.5KB gc0=3 gc1=1 gc2=1 threads=6->13 reportRuns=0
+  downstream: {"distinct":16,"requests":3000,"timeWait":2}
+bad-forecast: requests=3000 ok=3000 failed=0 rps=5044 p50=2.6ms p95=4.3ms p99=8.3ms max=66.0ms bytes/resp=31 alloc/req=23.2KB gc0=4 gc1=1 gc2=1 threads=6->13 reportRuns=0
+  downstream: {"distinct":3000,"requests":3000,"timeWait":3004}
+  TIME_WAIT to port 5302, 0 s after the bad run: 3005
+  TIME_WAIT to port 5302, 5 s after the bad run: 3005
+  TIME_WAIT to port 5302, 10 s after the bad run: 3005
+  TIME_WAIT to port 5302, 15 s after the bad run: 3002
+  TIME_WAIT to port 5302, 20 s after the bad run: 0
+  TIME_WAIT to port 5302, 25 s after the bad run: 0
+  TIME_WAIT to port 5302, 30 s after the bad run: 0
+  TIME_WAIT to port 5302, 60 s after the bad run: 0
+
+# Run B
+sdk 10.0.401
+machine: 12 logical processors, MINGW64_NT-10.0-26200
+date: 2026-11-26T04:32:30Z
+app: "runtime":"10.0.12"
+dynamic TCP ports:  Protocol tcp Dynamic Port Range --------------------------------- Start Port : 1024 Number of Ports : 64511 
+## 4. new HttpClient per call vs IHttpClientFactory (16 workers, 3000 requests)
+good-forecast: requests=3000 ok=3000 failed=0 rps=6672 p50=1.2ms p95=2.6ms p99=13.9ms max=175.5ms bytes/resp=31 alloc/req=10.6KB gc0=3 gc1=1 gc2=1 threads=5->13 reportRuns=0
+  downstream: {"distinct":16,"requests":3000,"timeWait":2}
+bad-forecast: requests=3000 ok=3000 failed=0 rps=4052 p50=3.2ms p95=6.2ms p99=10.4ms max=70.3ms bytes/resp=31 alloc/req=23.2KB gc0=4 gc1=1 gc2=1 threads=3->13 reportRuns=0
+  downstream: {"distinct":3000,"requests":3000,"timeWait":3004}
+  TIME_WAIT to port 5302, 0 s after the bad run: 3005
+  TIME_WAIT to port 5302, 5 s after the bad run: 3005
+  TIME_WAIT to port 5302, 10 s after the bad run: 3004
+  TIME_WAIT to port 5302, 15 s after the bad run: 3002
+  TIME_WAIT to port 5302, 20 s after the bad run: 0
+  TIME_WAIT to port 5302, 25 s after the bad run: 0
+  TIME_WAIT to port 5302, 30 s after the bad run: 0
+  TIME_WAIT to port 5302, 60 s after the bad run: 0

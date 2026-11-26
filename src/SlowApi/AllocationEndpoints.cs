@@ -58,7 +58,8 @@ public static class AllocationEndpoints
             int used = Encoding.ASCII.GetBytes(Header, buffer);
             foreach (ExportRow row in rows)
             {
-                // A row needs at most 11 + 1 + 13 + 1 bytes; flush first if it may not fit.
+                // A row needs at most 11 + 1 + 12 + 1 bytes (int.MinValue for both numbers);
+                // flush first if it may not fit.
                 if (buffer.Length - used < 32)
                 {
                     await body.WriteAsync(buffer.AsMemory(0, used), cancellationToken);

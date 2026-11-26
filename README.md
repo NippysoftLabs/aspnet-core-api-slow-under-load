@@ -28,9 +28,12 @@ run 1 / run 2:
 | 1. Blocking, 100 workers | 19 / 16 (p50 5.1 s / 7.1 s) | 1614 / 1613 (p50 61.8 ms) |
 | 2. Orders page, 32 workers | 3633 / 2967 (290 KB allocated per request) | 10797 / 11006 (66 KB) |
 | 3. Report, 32 workers | 116 / 120 (the query ran for every request) | 93038 / 88343 (the query ran once) |
-| 4. Forecast, 3000 requests | 3002 TCP connections, 3005 sockets in TIME_WAIT | 18 connections, 2 in TIME_WAIT |
+| 4. Forecast, 3000 requests | 3000 TCP connections, 3005 sockets in TIME_WAIT | 16 connections (one per worker), 2 in TIME_WAIT |
 | 5. Entity vs DTO, 32 workers | 7058 / 7129, 77,755 bytes per response | 11041 / 12243, 11,700 bytes |
 | 6. CSV of 2000 rows, 16 workers | 140 / 210, 54,260 KB allocated per request | 2946 / 3478 (680 KB); pooled 2944 / 3282 (550 KB) |
+
+Scenario 4 was measured again after the r1 changes (`results/load-forecast-r1.txt`, runs A and B);
+the other scenarios did not change.
 
 Read them as a comparison on one machine, not as a capacity figure. The load client runs on the
 same machine as the API.
@@ -43,6 +46,13 @@ same machine as the API.
   so `?status=Paid&junk=123` does not create a new entry or run the query again.
 - Responses to requests with an `Authorization` header are not cached by default.
 - Returning the customer entity with its orders fails with a reference cycle (HTTP 500).
+- The timeouts of the standard resilience handler end when the response headers arrive. A service
+  that sends the headers at once and the body slowly would hold the request for as long as it
+  likes, so `/good/forecast` also links a 5 s token to the whole call, body included (H23: 502
+  after 5.06 s; the bad version waited 9.6 s).
+- `GetStringAsync` keeps the whole body in memory and accepts up to 2 GB by default. The typed
+  client caps it at 1 MB with `MaxResponseContentBufferSize` (H25: 502, 1.9 MB allocated; the bad
+  version took a 50 MB body and allocated 295 MB, H26).
 - The standard resilience handler retries GET requests; `DisableForUnsafeHttpMethods` keeps it
   from repeating a POST. The demo uses shorter timeouts than the defaults: the downstream service
   is on the same machine.
@@ -59,13 +69,22 @@ bash run-load.sh > results/load.txt          # about 6 minutes
 bash run-contract.sh > results/contract.txt  # hostile and edge-case requests
 ```
 
-`run-load.sh` uses ports 5301 and 5302 and stops both apps after each scenario. The
+`run-load.sh` uses ports 5301 and 5302. Before starting, the scripts stop if those ports are taken
+or another SlowApi or Downstream is running, and they only stop the processes they started.
+`bash run-load.sh 4` runs one scenario. The
 `new HttpClient` scenario is limited to 3000 requests: each one keeps a local port in TIME_WAIT.
 
 ## What this code does not protect
 
 - One instance only: the output cache lives in the process memory. Several instances need a shared
   store, such as the Redis output cache store.
+- Any request with an `Authorization` header skips the cache, even though this API does not check
+  it: the cache protects against normal load, not against a client that wants to load the database.
+- No authentication or authorization: every route is open. A DTO decides which fields go out, not
+  who asks for them; `/good/customers/{id}` returns any customer.
+- The demo timeouts (2 s per attempt, 5 s for the call) suit a service on the same machine. The
+  per-attempt limit must sit above the normal latency of the real service, or the good version
+  fails where the bad one answered, and the retries triple the calls.
 - The cache does not limit how many different `status` values are cached; here the list is fixed.
 - Retries add load to a dependency that is already failing; the circuit breaker in the standard
   handler only opens after 100 requests in 30 s with 10% failures (the defaults).

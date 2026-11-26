@@ -31,23 +31,64 @@ public sealed class ApiFactory : WebApplicationFactory<Program>
 }
 
 /// <summary>Answers like the forecast service, or fails, and counts the calls it receives.</summary>
+public enum DownstreamBody { Normal, SlowBody, Huge }
+
 public sealed class FakeDownstream : HttpMessageHandler
 {
     private int calls;
     public int Calls => Volatile.Read(ref calls);
     public HttpStatusCode Status { get; set; } = HttpStatusCode.OK;
+    public DownstreamBody Body { get; set; } = DownstreamBody.Normal;
 
-    public void Reset(HttpStatusCode status)
+    public void Reset(HttpStatusCode status, DownstreamBody body = DownstreamBody.Normal)
     {
         Status = status;
+        Body = body;
         Interlocked.Exchange(ref calls, 0);
     }
 
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
         Interlocked.Increment(ref calls);
-        return Task.FromResult(new HttpResponseMessage(Status) { Content = new StringContent("{\"celsius\":21}") });
+        HttpContent content = Body switch
+        {
+            DownstreamBody.SlowBody => new StreamContent(new SlowStream("{\"celsius\":21}"u8.ToArray(), TimeSpan.FromMilliseconds(500))),
+            DownstreamBody.Huge => new ByteArrayContent(new byte[2 * 1024 * 1024]),
+            _ => new StringContent("{\"celsius\":21}"),
+        };
+        return Task.FromResult(new HttpResponseMessage(Status) { Content = content });
     }
+}
+
+/// <summary>A body that arrives one byte at a time, after the headers, read like a network stream.</summary>
+public sealed class SlowStream(byte[] bytes, TimeSpan delayPerByte) : Stream
+{
+    private int position;
+
+    public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+    {
+        if (position >= bytes.Length || buffer.Length == 0)
+        {
+            return 0;
+        }
+        await Task.Delay(delayPerByte, cancellationToken);
+        buffer.Span[0] = bytes[position++];
+        return 1;
+    }
+
+    public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
+        ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+
+    public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    public override bool CanRead => true;
+    public override bool CanSeek => false;
+    public override bool CanWrite => false;
+    public override long Length => throw new NotSupportedException();
+    public override long Position { get => position; set => throw new NotSupportedException(); }
+    public override void Flush() { }
+    public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+    public override void SetLength(long value) => throw new NotSupportedException();
+    public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
 }
 
 [CollectionDefinition(nameof(ApiCollection))]
@@ -162,6 +203,41 @@ public sealed class ApiTests(ApiFactory factory)
     public async Task Forecast_client_does_not_retry_a_400()
     {
         factory.Downstream.Reset(HttpStatusCode.BadRequest);
+        try
+        {
+            var response = await client.GetAsync("/good/forecast", Token);
+            Assert.Equal(HttpStatusCode.BadGateway, response.StatusCode);
+            Assert.Equal(1, factory.Downstream.Calls);
+        }
+        finally
+        {
+            factory.Downstream.Reset(HttpStatusCode.OK);
+        }
+    }
+
+    [Fact]
+    public async Task Forecast_with_a_slow_body_is_cut_by_the_5_second_budget()
+    {
+        // 14 bytes at 500 ms each take 7 s; the resilience timeouts stop at the headers, the budget does not.
+        factory.Downstream.Reset(HttpStatusCode.OK, DownstreamBody.SlowBody);
+        try
+        {
+            var stopwatch = System.Diagnostics.Stopwatch.StartNew();
+            var response = await client.GetAsync("/good/forecast", Token);
+            stopwatch.Stop();
+            Assert.Equal(HttpStatusCode.BadGateway, response.StatusCode);
+            Assert.InRange(stopwatch.Elapsed.TotalSeconds, 4.5, 6.5);
+        }
+        finally
+        {
+            factory.Downstream.Reset(HttpStatusCode.OK);
+        }
+    }
+
+    [Fact]
+    public async Task Forecast_body_over_1_MB_is_rejected()
+    {
+        factory.Downstream.Reset(HttpStatusCode.OK, DownstreamBody.Huge);
         try
         {
             var response = await client.GetAsync("/good/forecast", Token);

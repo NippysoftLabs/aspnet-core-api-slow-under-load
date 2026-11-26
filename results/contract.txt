@@ -1,30 +1,39 @@
 app: "runtime":"10.0.12","culture":"en-GB"
 ## Page size (good/orders)
-H1 take=0 => 400 246B 0.022996s | {"type":"https://tools.ietf.org/html/rfc9110#section-15.5.1","title":"One or more validation errors occurred.","status":400,"errors":{"take":["take must be betw
-H2 take=-5 => 400 246B 0.004117s | {"type":"https://tools.ietf.org/html/rfc9110#section-15.5.1","title":"One or more validation errors occurred.","status":400,"errors":{"take":["take must be betw
-H3 take=1000000 => 400 246B 0.001551s | {"type":"https://tools.ietf.org/html/rfc9110#section-15.5.1","title":"One or more validation errors occurred.","status":400,"errors":{"take":["take must be betw
-H4 take=abc => 400 0B 0.001373s | 
-H5 take=2147483648 (int overflow) => 400 0B 0.001389s | 
+H1 take=0 => 400 246B 0.029827s | {"type":"https://tools.ietf.org/html/rfc9110#section-15.5.1","title":"One or more validation errors occurred.","status":400,"errors":{"take":["take must be betw
+H2 take=-5 => 400 246B 0.006387s | {"type":"https://tools.ietf.org/html/rfc9110#section-15.5.1","title":"One or more validation errors occurred.","status":400,"errors":{"take":["take must be betw
+H3 take=1000000 => 400 246B 0.003016s | {"type":"https://tools.ietf.org/html/rfc9110#section-15.5.1","title":"One or more validation errors occurred.","status":400,"errors":{"take":["take must be betw
+H4 take=abc => 400 0B 0.002161s | 
+H5 take=2147483648 (int overflow) => 400 0B 0.002311s | 
 H6 take=100 => items: 100
 ## Output cache (good/report)
-H7 status=paid (lower case) => 400 285B 0.018105s | {"type":"https://tools.ietf.org/html/rfc9110#section-15.5.1","title":"One or more validation errors occurred.","status":400,"errors":{"status":["status must be 
+H7 status=paid (lower case) => 400 285B 0.027522s | {"type":"https://tools.ietf.org/html/rfc9110#section-15.5.1","title":"One or more validation errors occurred.","status":400,"errors":{"status":["status must be 
 H8 before: "reportComputations":0
 H8 status=Paid once, then 3 times with a random extra query value => "reportComputations":1
 H9 3 times with an Authorization header => "reportComputations":4
 H10 bad/report 3 times => "reportComputations":7
 ## Entity vs DTO
-H11 bad/customers/1 (cycle) => 500 0B 0.138345s | 
-H12 good/customers/999999 => 404 0B 0.018050s | 
+H11 bad/customers/1 (cycle) => 500 0B 0.166337s | 
+H12 good/customers/999999 => 404 0B 0.018564s | 
 H13 internalCostCents in bad/order-entities?take=1: "internalCostCents":205239
 H14 internalCostCents in good/orders?take=1: 0
 H15 internalCostCents in good/customers/1: 0
 ## Downstream down
-H16 good/forecast, nothing listening => 502 214B 5.078758s | {"type":"https://tools.ietf.org/html/rfc9110#section-15.6.3","title":"Bad Gateway","status":502,"detail":"The forecast service is not available.","traceId":"00-
-H17 bad/forecast, nothing listening => 500 0B 2.053347s | 
+H16 good/forecast, nothing listening => 502 220B 5.102695s | {"type":"https://tools.ietf.org/html/rfc9110#section-15.6.3","title":"Bad Gateway","status":502,"detail":"The forecast service did not answer in time.","traceId
+H17 bad/forecast, nothing listening => 500 0B 2.061283s | 
 ## Downstream answers after 3 s
-H18 good/forecast (2 s per attempt, 5 s in total) => 502 214B 5.083611s | {"type":"https://tools.ietf.org/html/rfc9110#section-15.6.3","title":"Bad Gateway","status":502,"detail":"The forecast service is not available.","traceId":"00-
-  downstream after H18: {"distinct":4,"requests":4,"timeWait":3}
-H19 bad/forecast (HttpClient default timeout) => 200 31B 3.008209s | {"city":"Example","celsius":21}
+H18 good/forecast (2 s per attempt, 5 s in total) => 502 220B 5.072961s | {"type":"https://tools.ietf.org/html/rfc9110#section-15.6.3","title":"Bad Gateway","status":502,"detail":"The forecast service did not answer in time.","traceId
+  downstream after H18: {"distinct":3,"requests":3,"timeWait":5}
+H19 bad/forecast (HttpClient default timeout) => 200 31B 3.015075s | {"city":"Example","celsius":21}
+## Downstream sends the headers at once and the body at 300 ms per byte (31 bytes)
+H23 good/forecast (one 5 s token for the whole call) => 502 220B 5.055265s | {"type":"https://tools.ietf.org/html/rfc9110#section-15.6.3","title":"Bad Gateway","status":502,"detail":"The forecast service did not answer in time.","traceId
+  downstream after H23: {"distinct":1,"requests":1,"timeWait":8}
+H24 bad/forecast => 200 31B 9.589147s | {"city":"Example","celsius":21}
+## Downstream answers a 50 MB body
+H25 good/forecast (1 MB cap) => 502 214B 0.168500s | {"type":"https://tools.ietf.org/html/rfc9110#section-15.6.3","title":"Bad Gateway","status":502,"detail":"The forecast service is not available.","traceId":"00-
+  API bytes allocated during H25: 1912496
+H26 bad/forecast (no cap) => 200 52428800B 0.317815s
+  API bytes allocated during H26: 295112104
 ## Culture (API started with Demo:Culture=es-ES)
 app: "culture":"es-ES"
 H20 bad/export line 2: 20000,3420,66

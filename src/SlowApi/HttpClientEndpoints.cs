@@ -12,11 +12,22 @@ public sealed class ForecastClient(HttpClient http)
 /// <summary>Cause 4: a new HttpClient for every call.</summary>
 public static class HttpClientEndpoints
 {
+    /// <summary>Largest forecast body accepted: 1 MB. The real answer is about 30 bytes.</summary>
+    public const int MaxForecastBytes = 1024 * 1024;
+
+    /// <summary>Time for the whole call, from sending the request to the last byte of the body.</summary>
+    public static readonly TimeSpan ForecastBudget = TimeSpan.FromSeconds(5);
+
     public static void AddForecastClient(this IServiceCollection services, IConfiguration configuration)
     {
         var baseAddress = new Uri(configuration["Downstream:BaseUrl"] ?? "http://127.0.0.1:5302");
 
-        services.AddHttpClient<ForecastClient>(client => client.BaseAddress = baseAddress)
+        services.AddHttpClient<ForecastClient>(client =>
+            {
+                client.BaseAddress = baseAddress;
+                // GetStringAsync keeps the whole body in memory; without this cap it accepts up to 2 GB.
+                client.MaxResponseContentBufferSize = MaxForecastBytes;
+            })
             .AddStandardResilienceHandler(options =>
             {
                 // The downstream service runs on the same machine and answers in milliseconds,
@@ -44,11 +55,19 @@ public static class HttpClientEndpoints
         });
 
         // Good: the factory reuses pooled connections, and the resilience handler adds timeouts and retries.
-        app.MapGet("/good/forecast", async (ForecastClient forecast, CancellationToken cancellationToken) =>
+        app.MapGet("/good/forecast", async (ForecastClient forecast, CancellationToken requestAborted) =>
         {
+            // The handler's timeouts end when the response headers arrive. A body that arrives slowly
+            // needs its own limit, so one token covers the whole call, body included.
+            using var budget = CancellationTokenSource.CreateLinkedTokenSource(requestAborted);
+            budget.CancelAfter(ForecastBudget);
             try
             {
-                return Results.Content(await forecast.GetForecastAsync(cancellationToken), "application/json");
+                return Results.Content(await forecast.GetForecastAsync(budget.Token), "application/json");
+            }
+            catch (OperationCanceledException) when (!requestAborted.IsCancellationRequested)
+            {
+                return Results.Problem("The forecast service did not answer in time.", statusCode: StatusCodes.Status502BadGateway);
             }
             catch (Exception ex) when (ex is HttpRequestException or TimeoutException
                 or Polly.Timeout.TimeoutRejectedException or Polly.CircuitBreaker.BrokenCircuitException)

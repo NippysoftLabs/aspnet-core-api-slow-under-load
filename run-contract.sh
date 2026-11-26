@@ -4,22 +4,13 @@
 set -u
 cd "$(dirname "$0")"
 
-API=http://127.0.0.1:5301
-DOWN=http://127.0.0.1:5302
+source ./apps.sh
 
+preflight
 dotnet build SlowApiLab.slnx -c Release -nologo -v q > /dev/null || exit 1
 
-# start <api args...>: starts the downstream service (unless NO_DOWN=1) and the API.
-start() {
-  if [ "${NO_DOWN:-0}" != 1 ]; then
-    dotnet src/Downstream/bin/Release/net10.0/Downstream.dll --urls $DOWN ${DOWN_ARGS:-} > /dev/null 2>&1 &
-  fi
-  dotnet src/SlowApi/bin/Release/net10.0/SlowApi.dll --urls $API --Logging:LogLevel:Default=None "$@" > /dev/null 2>&1 &
-  for _ in $(seq 1 60); do curl -s -o /dev/null $API/stats && return 0; sleep 1; done
-  echo "app did not start"; exit 1
-}
-
-stop() { bash stop-apps.sh; sleep 2; }
+start() { start_apps "$@"; }
+stop() { stop_apps; }
 
 # show <label> <path> [curl args...]: status, size, time and the first 160 characters of the body.
 show() {
@@ -71,6 +62,26 @@ DOWN_ARGS="--Demo:DelayMs=3000" start
 show "H18 good/forecast (2 s per attempt, 5 s in total)" "/good/forecast"
 echo "  downstream after H18: $(curl -s $DOWN/connections)"
 show "H19 bad/forecast (HttpClient default timeout)" "/bad/forecast"
+stop
+
+echo "## Downstream sends the headers at once and the body at 300 ms per byte (31 bytes)"
+DOWN_ARGS="--Demo:ByteDelayMs=300" start
+show "H23 good/forecast (one 5 s token for the whole call)" "/good/forecast"
+echo "  downstream after H23: $(curl -s $DOWN/connections)"
+show "H24 bad/forecast" "/bad/forecast"
+stop
+
+allocated() { curl -s $API/stats | grep -o '"allocatedBytes":[0-9]*' | cut -d: -f2; }
+
+echo "## Downstream answers a 50 MB body"
+DOWN_ARGS="--Demo:BodyBytes=52428800" start
+before=$(allocated)
+show "H25 good/forecast (1 MB cap)" "/good/forecast"
+echo "  API bytes allocated during H25: $(( $(allocated) - before ))"
+before=$(allocated)
+out=$(curl -s -o /dev/null -w '%{http_code} %{size_download}B %{time_total}s' "$API/bad/forecast")
+echo "H26 bad/forecast (no cap) => $out"
+echo "  API bytes allocated during H26: $(( $(allocated) - before ))"
 stop
 
 echo "## Culture (API started with Demo:Culture=es-ES)"
