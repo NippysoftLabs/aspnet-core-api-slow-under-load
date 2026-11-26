@@ -1,0 +1,32 @@
+app: "runtime":"10.0.12","culture":"en-GB"
+## Page size (good/orders)
+H1 take=0 => 400 246B 0.022996s | {"type":"https://tools.ietf.org/html/rfc9110#section-15.5.1","title":"One or more validation errors occurred.","status":400,"errors":{"take":["take must be betw
+H2 take=-5 => 400 246B 0.004117s | {"type":"https://tools.ietf.org/html/rfc9110#section-15.5.1","title":"One or more validation errors occurred.","status":400,"errors":{"take":["take must be betw
+H3 take=1000000 => 400 246B 0.001551s | {"type":"https://tools.ietf.org/html/rfc9110#section-15.5.1","title":"One or more validation errors occurred.","status":400,"errors":{"take":["take must be betw
+H4 take=abc => 400 0B 0.001373s | 
+H5 take=2147483648 (int overflow) => 400 0B 0.001389s | 
+H6 take=100 => items: 100
+## Output cache (good/report)
+H7 status=paid (lower case) => 400 285B 0.018105s | {"type":"https://tools.ietf.org/html/rfc9110#section-15.5.1","title":"One or more validation errors occurred.","status":400,"errors":{"status":["status must be 
+H8 before: "reportComputations":0
+H8 status=Paid once, then 3 times with a random extra query value => "reportComputations":1
+H9 3 times with an Authorization header => "reportComputations":4
+H10 bad/report 3 times => "reportComputations":7
+## Entity vs DTO
+H11 bad/customers/1 (cycle) => 500 0B 0.138345s | 
+H12 good/customers/999999 => 404 0B 0.018050s | 
+H13 internalCostCents in bad/order-entities?take=1: "internalCostCents":205239
+H14 internalCostCents in good/orders?take=1: 0
+H15 internalCostCents in good/customers/1: 0
+## Downstream down
+H16 good/forecast, nothing listening => 502 214B 5.078758s | {"type":"https://tools.ietf.org/html/rfc9110#section-15.6.3","title":"Bad Gateway","status":502,"detail":"The forecast service is not available.","traceId":"00-
+H17 bad/forecast, nothing listening => 500 0B 2.053347s | 
+## Downstream answers after 3 s
+H18 good/forecast (2 s per attempt, 5 s in total) => 502 214B 5.083611s | {"type":"https://tools.ietf.org/html/rfc9110#section-15.6.3","title":"Bad Gateway","status":502,"detail":"The forecast service is not available.","traceId":"00-
+  downstream after H18: {"distinct":4,"requests":4,"timeWait":3}
+H19 bad/forecast (HttpClient default timeout) => 200 31B 3.008209s | {"city":"Example","celsius":21}
+## Culture (API started with Demo:Culture=es-ES)
+app: "culture":"es-ES"
+H20 bad/export line 2: 20000,3420,66
+H21 good/export line 2: 20000,3420.66
+H22 good/export-pooled line 2: 20000,3420.66

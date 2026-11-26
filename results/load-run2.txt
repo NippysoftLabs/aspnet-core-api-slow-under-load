@@ -1,0 +1,34 @@
+sdk 10.0.401
+machine: 12 logical processors, MINGW64_NT-10.0-26200
+date: 2026-11-26T03:37:13Z
+app: "runtime":"10.0.12"
+dynamic TCP ports:  Protocol tcp Dynamic Port Range --------------------------------- Start Port : 1024 Number of Ports : 64511 
+## 1. Blocking on async (100 workers, 10 s)
+bad-blocking: requests=199 ok=199 failed=0 rps=16 p50=7066.9ms p95=7069.5ms p99=7069.7ms max=12675.2ms bytes/resp=12 alloc/req=3.6KB gc0=0 gc1=0 gc2=0 threads=21->38 reportRuns=0
+good-blocking: requests=16200 ok=16200 failed=0 rps=1613 p50=61.8ms p95=63.0ms p99=63.6ms max=92.1ms bytes/resp=12 alloc/req=1.7KB gc0=1 gc1=1 gc2=1 threads=18->20 reportRuns=0
+## 2. Full tracked entities vs projection (32 workers, 10 s, 100 orders per page)
+bad-orders: requests=29696 ok=29696 failed=0 rps=2967 p50=9.0ms p95=24.5ms p99=31.9ms max=68.5ms bytes/resp=11700 alloc/req=290.5KB gc0=245 gc1=152 gc2=3 threads=22->25 reportRuns=0
+good-orders: requests=110081 ok=110081 failed=0 rps=11006 p50=2.3ms p95=5.9ms p99=8.5ms max=36.9ms bytes/resp=11700 alloc/req=66.5KB gc0=264 gc1=1 gc2=1 threads=23->23 reportRuns=0
+## 3. No cache vs output cache (32 workers, 10 s)
+bad-report: requests=1220 ok=1220 failed=0 rps=120 p50=264.7ms p95=378.6ms p99=393.9ms max=536.5ms bytes/resp=750 alloc/req=37.8KB gc0=2 gc1=1 gc2=1 threads=13->28 reportRuns=1220
+good-report: requests=883439 ok=883439 failed=0 rps=88343 p50=0.3ms p95=0.7ms p99=1.2ms max=31.1ms bytes/resp=750 alloc/req=2.9KB gc0=508 gc1=0 gc2=0 threads=20->27 reportRuns=1
+## 4. new HttpClient per call vs IHttpClientFactory (16 workers, 3000 requests)
+good-forecast: requests=3000 ok=3000 failed=0 rps=6191 p50=1.4ms p95=2.6ms p99=9.3ms max=182.8ms bytes/resp=31 alloc/req=10.5KB gc0=3 gc1=1 gc2=1 threads=6->13 reportRuns=0
+  downstream: {"distinct":18,"requests":3002,"timeWait":2}
+bad-forecast: requests=3000 ok=3000 failed=0 rps=2060 p50=6.6ms p95=12.5ms p99=22.9ms max=94.0ms bytes/resp=31 alloc/req=23.5KB gc0=4 gc1=1 gc2=1 threads=6->19 reportRuns=0
+  downstream: {"distinct":3002,"requests":3002,"timeWait":3004}
+  TIME_WAIT to port 5302, 0 s after the bad run: 3005
+  TIME_WAIT to port 5302, 5 s after the bad run: 3004
+  TIME_WAIT to port 5302, 10 s after the bad run: 3004
+  TIME_WAIT to port 5302, 15 s after the bad run: 313
+  TIME_WAIT to port 5302, 20 s after the bad run: 0
+  TIME_WAIT to port 5302, 25 s after the bad run: 0
+  TIME_WAIT to port 5302, 30 s after the bad run: 0
+  TIME_WAIT to port 5302, 60 s after the bad run: 0
+## 5. Entity vs DTO (32 workers, 10 s, 100 orders per page)
+bad-entities: requests=71299 ok=71299 failed=0 rps=7129 p50=4.0ms p95=8.4ms p99=12.1ms max=31.0ms bytes/resp=77755 alloc/req=183.2KB gc0=310 gc1=181 gc2=2 threads=31->31 reportRuns=0
+good-dto: requests=122446 ok=122446 failed=0 rps=12243 p50=2.1ms p95=5.2ms p99=7.4ms max=20.8ms bytes/resp=11700 alloc/req=66.5KB gc0=314 gc1=1 gc2=1 threads=32->32 reportRuns=0
+## 6. Allocations: CSV of 2000 rows (16 workers, 10 s)
+bad-export: requests=2110 ok=2110 failed=0 rps=210 p50=74.5ms p95=101.8ms p99=114.8ms max=149.5ms bytes/resp=27334 alloc/req=54259.7KB gc0=4331 gc1=554 gc2=24 threads=19->20 reportRuns=0
+good-export: requests=34783 ok=34783 failed=0 rps=3478 p50=3.4ms p95=10.4ms p99=13.4ms max=39.0ms bytes/resp=27334 alloc/req=681.7KB gc0=735 gc1=127 gc2=1 threads=20->27 reportRuns=0
+good-export-pooled: requests=32830 ok=32830 failed=0 rps=3282 p50=3.9ms p95=10.9ms p99=14.7ms max=49.7ms bytes/resp=27334 alloc/req=549.9KB gc0=548 gc1=60 gc2=0 threads=20->28 reportRuns=0
